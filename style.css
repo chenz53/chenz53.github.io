@@ -46,7 +46,7 @@ body {
 .page {
   max-width: 44rem;
   margin: 0 auto;
-  padding: 2.75rem 1.25rem 2rem;
+  padding: 2rem 1.25rem 1.5rem;
 }
 
 a { color: var(--link); text-decoration: none; }
@@ -67,7 +67,7 @@ h1, h2, h3 { color: var(--heading); font-weight: 400; line-height: 1.25; }
 /* ---------- Overview panel ---------- */
 
 .panel {
-  margin: 1.25rem 0 0;
+  margin: 1rem 0 0;
   padding: 0.5rem;
   background: var(--panel);
   text-align: left;
@@ -104,7 +104,7 @@ h1, h2, h3 { color: var(--heading); font-weight: 400; line-height: 1.25; }
   .sidenav {
     display: block;
     position: fixed;
-    top: 3rem;
+    top: 2.2rem;
     left: calc(50% - 22rem - 12.5rem);
     width: 9.5rem;
     font-size: 0.9rem;
@@ -132,13 +132,15 @@ h1, h2, h3 { color: var(--heading); font-weight: 400; line-height: 1.25; }
 
 /* ---------- Sections ---------- */
 
-section { padding-top: 2.1rem; }
+section { padding-top: 1.1rem; }
+section > .matter > :last-child { margin-bottom: 0; }
 
-section > h2 { margin: 0 0 0.7rem; font-size: 1.55rem; }
+section > h2 { margin: 0 0 0.35rem; font-size: 1.4rem; }
 
-h3 { margin: 1.4rem 0 0.5rem; font-size: 1.2rem; }
+h3 { margin: 0.9rem 0 0.35rem; font-size: 1.12rem; }
+.matter > h3:first-child { margin-top: 0.3rem; }
 
-p { margin: 0 0 0.75em; }
+p { margin: 0 0 0.6em; }
 
 /* ---------- Positions & education ---------- */
 
@@ -147,8 +149,9 @@ p { margin: 0 0 0.75em; }
   display: grid;
   grid-template-columns: 1fr auto;
   column-gap: 1.5rem;
-  padding: 0.4rem 0;
+  padding: 0.28rem 0;
   border-bottom: 1px solid var(--border-light);
+  line-height: 1.35;
 }
 .ledger div:last-child { border-bottom: 0; }
 .ledger dt { margin: 0; color: var(--heading); }
@@ -160,7 +163,7 @@ p { margin: 0 0 0.75em; }
 /* ---------- Publications ---------- */
 
 .works { margin: 0; padding-left: 1.6rem; }
-.works li { margin: 0 0 0.55rem; padding-left: 0.2rem; line-height: 1.4; }
+.works li { margin: 0 0 0.4rem; padding-left: 0.2rem; line-height: 1.4; }
 .works li::marker { color: var(--faint); font-size: 0.9em; }
 .works .t { display: block; }
 .works .a { display: block; font-size: 0.9em; color: var(--muted); }
@@ -217,8 +220,8 @@ p { margin: 0 0 0.75em; }
 /* ---------- Footer ---------- */
 
 footer {
-  margin-top: 2.5rem;
-  padding-top: 1rem;
+  margin-top: 1.5rem;
+  padding-top: 0.8rem;
   border-top: 1px solid var(--border);
   text-align: center;
   color: var(--faint);
@@ -233,7 +236,7 @@ footer {
   .cards { grid-template-columns: 1fr; }
   .interests { columns: 1; }
   .ledger dd { white-space: normal; }
-  section { padding-top: 1.8rem; }
+  section { padding-top: 1.1rem; }
 }
 
 @media print {
