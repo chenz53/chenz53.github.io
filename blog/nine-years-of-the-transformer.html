@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nine years of the Transformer: Re-reading Attention Is All You Need in 2026 — Zekai Chen</title>
+  <meta name="description" content="Last week I read this viral post 22580: From GPT-2 to Kimi K3, Explained. The number in the title is how many GPT-2s fit inside Kimi K3. It&#x27;s a great…">
+  <meta property="og:title" content="Nine years of the Transformer: Re-reading Attention Is All You Need in 2026">
+  <meta property="og:description" content="Last week I read this viral post 22580: From GPT-2 to Kimi K3, Explained. The number in the title is how many GPT-2s fit inside Kimi K3. It&#x27;s a great…">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://chenz53.github.io/blog/nine-years-of-the-transformer.html">
+  <link rel="canonical" href="https://chenz53.github.io/blog/nine-years-of-the-transformer.html">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="sidenav" aria-label="In this post">
+  <a class="sidenav-name" href="../">Zekai Chen</a>
+  <ol>
+    <li><a class="sidenav-back" href="../#blog">← All posts</a></li>
+    <li><a href="#2017-what-the-paper-actually-says">2017: What the paper actually says</a></li>
+    <li><a href="#2019-decoder-only-and-the-birth-of-the-real-problem">2019: Decoder-only, and the birth of the real problem</a></li>
+    <li><a href="#2019-2023-attacking-n-heads-mqa-then-gqa">2019–2023: Attacking n_heads: MQA, then GQA</a></li>
+    <li><a href="#2021-positional-encoding-converges-on-rope">2021: Positional encoding converges on RoPE</a></li>
+    <li><a href="#2019-2020-normalization-gets-simpler-twice">2019–2020: Normalization gets simpler, twice</a></li>
+    <li><a href="#2020-the-ffn-gets-a-gate">2020: The FFN gets a gate</a></li>
+    <li><a href="#2021-2024-the-ffn-goes-sparse-moe">2021–2024: The FFN goes sparse: MoE</a></li>
+    <li><a href="#2022-flashattention-or-why-quadratic-attention-survived-at-a">2022: FlashAttention, or why quadratic attention survived at all</a></li>
+    <li><a href="#2024-mla-compress-the-cache">2024: MLA, compress the cache</a></li>
+    <li><a href="#2024-2025-sparse-attention-keep-the-cache-read-less-of-it">2024–2025: Sparse attention: keep the cache, read less of it</a></li>
+    <li><a href="#2020-2026-linear-attention-throw-the-cache-away-entirely">2020–2026: Linear attention: throw the cache away entirely</a></li>
+    <li><a href="#2025-2026-the-hybrid-stack-and-a-real-disagreement">2025–2026: The hybrid stack, and a real disagreement</a></li>
+    <li><a href="#what-changed-outside-the-architecture">What changed outside the architecture</a></li>
+    <li><a href="#what-i-took-away">What I took away</a></li>
+  </ol>
+</nav>
+
+<div class="page post">
+  <p class="crumbs"><a href="../">Zekai Chen</a> / <a href="../#blog">Blog</a></p>
+  <header class="post-head">
+    <h1>Nine years of the Transformer: Re-reading Attention Is All You Need in 2026</h1>
+    <p class="post-meta">13 August 2026</p>
+  </header>
+  <article>
+<figure class="cover"><img src="img/nine-years-of-the-transformer-cover.jpg" alt="" width="3360" height="1344"></figure>
+<p>Last week I read this viral post <a href="https://x.com/waterloo_intern/status/2081762065392541951"><em>22580: From GPT-2 to Kimi K3, Explained</em></a><em>.</em> The number in the title is how many GPT-2s fit inside Kimi K3. It's a great post, author didn't treat the last few years as a blur of model launches, he walked forward through the attention mechanism, one change at a time, with the code.</p>
+<p>It really sent me back to the original 2017 legendary <em>Attention is all you need</em>, because the thing I kept thinking while reading it was: self-attention is only one axis. It's also positional encoding, normalization, the feed-forward network, the optimizer, the numerical precision, the tokenizer, the objective itself. Put the page-3 block diagram beside Kimi K3's architecture figure from July and the outline still matches: residual stream, token-mixing then channel-mixing, a stack of identical layers. Yet open any one of those boxes and essentially nothing from 2017 is still in there.</p>
+<p>So I decided to write down a worklog of that gap, across every axis, with nine years of hindsight and a list of everything I now know replaced what's in it, in the order it happened. At each stop: what broke, what replaced it, and the code.</p>
+<figure><img src="img/nine-years-of-the-transformer-1.jpg" alt="The whole post in one picture. Orange is total parameters; blue dashed is what actually fires per token. They travel together until 2023 and then separate for good. That gap is Mixture-of-Experts, and it&#x27;s the single clearest thing that happened to this architecture. The five lanes below are what had to be rebuilt to make the orange line possible." width="3360" height="2100" loading="lazy"><figcaption>The whole post in one picture. Orange is total parameters; blue dashed is what actually fires per token. They travel together until 2023 and then separate for good. That gap is Mixture-of-Experts, and it's the single clearest thing that happened to this architecture. The five lanes below are what had to be rebuilt to make the orange line possible.</figcaption></figure>
+<h2 id="2017-what-the-paper-actually-says">2017: What the paper actually says</h2>
+<p>Let's start with the attention mechanism and what was really proposed.</p>
+<pre><code>def attention(Q, K, V, mask=None):
+    # Q, K, V: [batch, heads, seq, d_head]
+    scores = Q @ K.transpose(-2, -1) / math.sqrt(Q.size(-1))
+    if mask is not None:
+        scores = scores.masked_fill(mask == 0, -1e9)
+    return torch.softmax(scores, dim=-1) @ V</code></pre>
+<p>That sqrt(d_k) is not a fudge factor, and the paper is unusually clear about why. In §3.2.1 they explain that as d_k grows the dot products grow with it, which pushes softmax into its saturated tails where gradients nearly vanish. The footnote does the arithmetic: if q and k have i.i.d. components with mean 0 and variance 1, their dot product has variance d_k. Divide by sqrt(d_k) and you're back to unit variance, and softmax stays in the region where its gradients are usable.</p>
+<p>It's the one line below that is <em>unchanged in every model in this post</em>. People have tried alternatives; none displaced it. Normalize the variance so the softmax doesn't saturate, and that's still the answer.</p>
+<p>The rest of the block:</p>
+<pre><code>class Block2017(nn.Module):          # Post-LN
+    def forward(self, x):
+        x = self.ln1(x + self.attn(x))    # norm AFTER the residual add
+        x = self.ln2(x + self.ffn(x))
+        return x
+
+class FFN2017(nn.Module):            # d_model=512, d_ff=2048
+    def forward(self, x):
+        return self.w2(F.relu(self.w1(x)))</code></pre>
+<p>Plus sinusoidal absolute positional encoding added into the embeddings, 8 heads, 6 encoder and 6 decoder layers, dropout 0.1, label smoothing 0.1, Adam with an inverse-sqrt warmup schedule. Trained on WMT English-German. The task was <em>translation</em>. Not language modeling, not chat, not agents.</p>
+<p>And the contribution the title undersells: <strong>it isn't attention.</strong> Attention already existed; Bahdanau had it in 2014. What this paper did was <em>delete the recurrence</em>.</p>
+<p>That sounds like a small thing and it is not. An RNN forces you to compute position t before position t+1, so training a sequence of length n takes n sequential steps no matter how many GPUs you own. Remove the recurrence and every position becomes computable at the same time, as one large matmul. Training goes from sequential to embarrassingly parallel.</p>
+<p>Sara Hooker's "hardware lottery" is the right lens here. The Transformer didn't win purely because it was a better model of language. It won because it turned language modeling into dense matrix multiplication at exactly the moment the industry started shipping hardware that does nothing but dense matrix multiplication, extremely fast.</p>
+<p>Hold onto that. Nearly every change from here on is also a hardware story, and I don't think that's a coincidence.</p>
+<h2 id="2019-decoder-only-and-the-birth-of-the-real-problem">2019: Decoder-only, and the birth of the real problem</h2>
+<p>The encoder-decoder split quietly dissolved. GPT-2 kept the decoder and threw the encoder away, everyone followed, and the task stopped being translation and became "predict the next token."</p>
+<p>That change introduced a bottleneck the 2017 paper never had to think about, because translation isn't autoregressive generation at scale. <strong>Decoding.</strong></p>
+<pre><code># Naive decode: O(n^2) recomputation
+for _ in range(max_new):
+    logits = model(tokens)        # recomputes K,V for ALL previous tokens
+    tokens = cat(tokens, sample(logits[:, -1]))</code></pre>
+<p>Every step recomputes keys and values for tokens that haven't changed since the last step. The fix is obvious once you see it. Keep them:</p>
+<pre><code>def forward(self, x, kv_cache=None):
+    q, k, v = self.qkv(x).chunk(3, dim=-1)
+    if kv_cache is not None:
+        k = torch.cat([kv_cache.k, k], dim=2)
+        v = torch.cat([kv_cache.v, v], dim=2)
+    kv_cache.update(k, v)
+    return attention(q, k, v)</code></pre>
+<p>This is also the single most consequential data structure in modern inference, and the binding constraint on everything that follows. Its size:</p>
+<pre><code>kv_bytes = 2 * n_layers * n_heads * d_head * seq_len * batch * dtype_bytes</code></pre>
+<p>For a 70B model at 128K context that's tens of gigabytes, <strong>per sequence</strong>. It grows linearly with context. And it has to be read out of HBM at every single decode step.</p>
+<p>This was the reframing that made the re-read worth doing for me. I'd always filed MQA, GQA, MLA, sliding windows, sparse attention and linear attention as a grab-bag of separate tricks. They aren't. <strong>They are seven years of work against the terms of that one equation.</strong> Once you see it that way the whole period organizes itself.</p>
+<h2 id="2019-2023-attacking-n-heads-mqa-then-gqa">2019–2023: Attacking n_heads: MQA, then GQA</h2>
+<p><a href="https://arxiv.org/pdf/1911.02150">Noam Shazeer's 2019 move</a>: keep all the query heads, but share a <em>single</em> K/V head across them.</p>
+<pre><code># MHA:  n_kv_heads = n_heads       (e.g. 32)
+# MQA:  n_kv_heads = 1
+# GQA:  n_kv_heads = n_groups      (e.g. 8)
+
+class GQA(nn.Module):
+    def __init__(self, d, n_heads, n_kv_heads):
+        self.wq = nn.Linear(d, n_heads * d_head)
+        self.wk = nn.Linear(d, n_kv_heads * d_head)   # much smaller
+        self.wv = nn.Linear(d, n_kv_heads * d_head)
+        self.rep = n_heads // n_kv_heads
+
+    def forward(self, x, cache):
+        q = self.wq(x).view(B, T, self.n_heads, d_head)
+        k = self.wk(x).view(B, T, self.n_kv_heads, d_head)
+        v = self.wv(x).view(B, T, self.n_kv_heads, d_head)
+        k, v = cache.update(k, v)
+        k = k.repeat_interleave(self.rep, dim=2)      # broadcast, not stored
+        v = v.repeat_interleave(self.rep, dim=2)
+        return attention(q, k, v)</code></pre>
+<p>Multi Query Attention (MQA) cuts the cache by 32× and it does cost you something. The Grouped Query Attention (GQA) paper's motivation was precisely that MQA degrades quality and can make training less stable. GQA interpolates: instead of 32 K/V heads or 1, use 8. You keep most of the memory win and most of the quality. It became the default across Llama 2/3, Mistral, Gemma and Qwen.</p>
+<p>What this implies in retrospect is the interesting part. Going from 32 K/V heads to 8 barely hurts, which means 32 was never necessary. Most of those heads were storing redundant information. And that lines up with what the interpretability people found coming the other way: Michel et al. showed back in 2019 that you can delete a large fraction of attention heads at test time with little damage, and that a small number of heads do most of the work. Two literatures, opposite directions, same conclusion.</p>
+<h2 id="2021-positional-encoding-converges-on-rope">2021: Positional encoding converges on RoPE</h2>
+<p>Sinusoidal absolute encoding has a structural flaw that took a while to name: it's <em>added to the embedding</em>. Position information and content information get summed into the same channels and have to share capacity, and the model has to learn to disentangle them. It also doesn't extrapolate: a model trained at 512 has never seen the encoding for position 4000.</p>
+<p>The lineage went absolute → relative (Shaw et al., then T5's learned bias) → ALiBi → <strong>RoPE</strong>, which won in 2021 and hasn't been displaced since.</p>
+<p>RoPE's trick is to stop adding position and start <em>rotating</em> by it:</p>
+<pre><code>def rope(x, pos, base=10000):
+    # x: [B, T, H, d_head]
+    d = x.size(-1)
+    freqs = base ** (-torch.arange(0, d, 2).float() / d)   # [d/2]
+    theta = pos[:, None] * freqs[None, :]                  # [T, d/2]
+    cos, sin = theta.cos(), theta.sin()
+    x1, x2 = x[..., 0::2], x[..., 1::2]
+    return torch.stack([x1 * cos - x2 * sin,
+                        x1 * sin + x2 * cos], dim=-1).flatten(-2)
+
+# applied to q and k only, never to v
+q, k = rope(q, pos), rope(k, pos)</code></pre>
+<p>Why it won:</p>
+<ul>
+<li>Rotate q by angle m·θ and k by n·θ, and their dot product depends only on m − n. Relative position falls out of the algebra for free. You don't learn it, you don't store it, it's just true.</li>
+<li>Zero learned parameters, so nothing to size or tune at training time.</li>
+<li>It applies per-token as you write to the cache, so it costs nothing at inference and doesn't interfere with caching.</li>
+<li>Position never competes with content for embedding capacity, because it's a rotation, not an addition.</li>
+</ul>
+<h2 id="2019-2020-normalization-gets-simpler-twice">2019–2020: Normalization gets simpler, twice</h2>
+<p>Two changes, both of them deletions.</p>
+<p><strong>Post-LN → Pre-LN.</strong> The 2017 design normalizes <em>after</em> the residual add, which means the gradient on its way back to layer 1 passes through every normalization layer's Jacobian. Xiong et al. showed the practical consequence: at initialization, Post-LN gradients scale badly with depth, which is why the original recipe needs that carefully-tuned warmup schedule and why deep Post-LN stacks are temperamental. Move the norm inside the branch and the residual stream becomes a clean identity path from input to output. The gradient reaches layer 1 without passing through any normalization Jacobian.</p>
+<pre><code># 2017 Post-LN                      # 2020+ Pre-LN
+x = ln(x + attn(x))                 x = x + attn(ln(x))
+x = ln(x + ffn(x))                  x = x + ffn(ln(x))</code></pre>
+<p><strong>LayerNorm → RMSNorm.</strong> Drop the mean-centering, keep only the rescaling:</p>
+<pre><code>class RMSNorm(nn.Module):
+    def __init__(self, d, eps=1e-6):
+        self.g, self.eps = nn.Parameter(torch.ones(d)), eps
+    def forward(self, x):
+        return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.g</code></pre>
+<p>The bet Zhang and Sennrich made was that LayerNorm's benefit comes from rescaling, not recentering. If that's true, the mean subtraction is a pure tax. It held: they reported meaningful speedups at comparable quality, and by 2023 essentially everyone had switched. One fewer reduction pass over the hidden dimension, on an operation that runs twice per layer for hundreds of layers, is not nothing.</p>
+<p>The 2024–25 additions are about <strong>stability at scale</strong> rather than speed. <strong>QK-norm</strong> normalizes queries and keys before the dot product:</p>
+<pre><code>q = self.q_norm(self.wq(x))     # RMSNorm over head dim
+k = self.k_norm(self.wk(x))</code></pre>
+<p>The failure this prevents is specific and nasty: over a long training run, w_q and w_k can grow until attention logits become large enough to saturate the softmax into a hard argmax, at which point gradients through that layer collapse and the run either plateaus or spikes. Gemma 2 attacked the same problem with logit soft-capping; Gemma 3 replaced soft-capping with QK-norm. Several models now apply both Pre- and Post-norm around each branch.</p>
+<p>And then in 2025, for the first time in seven years, somebody asked whether we need normalization at all. <strong>DyT</strong> started from an observation that's obvious in hindsight: if you plot what LayerNorm actually does to its inputs, the learned input-output mapping looks like a tanh. So they used a tanh.</p>
+<pre><code>class DyT(nn.Module):
+    def __init__(self, d):
+        self.a = nn.Parameter(torch.ones(1) * 0.5)
+        self.g = nn.Parameter(torch.ones(d))
+        self.b = nn.Parameter(torch.zeros(d))
+    def forward(self, x):
+        return self.g * torch.tanh(self.a * x) + self.b</code></pre>
+<p>Fully elementwise: no statistics, no reduction, no cross-device communication when your hidden dimension is sharded. And it matches normalized Transformers across their benchmark suite. No frontier model ships it yet. But "normalization is load-bearing" has gone from assumption to open question, which is a bigger deal than it sounds.</p>
+<h2 id="2020-the-ffn-gets-a-gate">2020: The FFN gets a gate</h2>
+<p>ReLU → GELU → SwiGLU.</p>
+<pre><code>class SwiGLU(nn.Module):
+    def __init__(self, d, d_ff):
+        self.w_gate = nn.Linear(d, d_ff, bias=False)
+        self.w_up   = nn.Linear(d, d_ff, bias=False)
+        self.w_down = nn.Linear(d_ff, d, bias=False)
+    def forward(self, x):
+        return self.w_down(F.silu(self.w_gate(x)) * self.w_up(x))</code></pre>
+<p>The gate is the point: instead of applying a fixed nonlinearity, the network computes a per-channel multiplier from the same input and modulates itself. Three matrices instead of two, so d_ff drops from 4·d to about (8/3)·d to keep FLOPs constant.</p>
+<p>I have to note Shazeer's own conclusion in that paper, because it's one of the more honest things in the literature: he tested the GLU variants, found they worked better, and declined to offer a theory for why. It won on the ablation table alone. Nine years of reading this field and that remains a recurring pattern. The things that stick are frequently things nobody can fully explain.</p>
+<p>(Kimi K3 in 2026 uses SiTU-GLU, a sigmoid-tanh gating unit. The gate survived; the nonlinearity inside it is still being fiddled with.)</p>
+<p>Also worth flagging: bias=False everywhere. Biases were quietly removed from linear layers across the board. PaLM dropped them and reported improved training stability at scale, and the quality cost is negligible.</p>
+<h2 id="2021-2024-the-ffn-goes-sparse-moe">2021–2024: The FFN goes sparse: MoE</h2>
+<p>Dense scaling has an iron constraint: every parameter fires for every token, so capacity and cost are welded together. MoE breaks the weld. Grow total parameters, hold <em>active</em> parameters roughly fixed.</p>
+<pre><code>class MoE(nn.Module):
+    def __init__(self, d, n_experts, top_k, n_shared=1):
+        self.router  = nn.Linear(d, n_experts, bias=False)
+        self.experts = nn.ModuleList([SwiGLU(d, d_ff) for _ in range(n_experts)])
+        self.shared  = nn.ModuleList([SwiGLU(d, d_ff) for _ in range(n_shared)])
+        self.bias    = nn.Parameter(torch.zeros(n_experts), requires_grad=False)
+        self.top_k   = top_k
+
+    def forward(self, x):
+        scores = torch.sigmoid(self.router(x))
+        # aux-loss-free balancing: bias steers ROUTING only, not the weights
+        idx = torch.topk(scores + self.bias, self.top_k, dim=-1).indices
+        w   = scores.gather(-1, idx)
+        w   = w / w.sum(-1, keepdim=True)
+
+        out = sum(s(x) for s in self.shared)          # always-on experts
+        for i in range(self.top_k):
+            out += w[..., i:i+1] * dispatch(self.experts, idx[..., i], x)
+        return out
+
+    @torch.no_grad()
+    def rebalance(self, load, target, gamma=1e-3):
+        self.bias += gamma * torch.sign(target - load)   # DeepSeek-V3's trick</code></pre>
+<p>Two design decisions in there are worth explaining rather than listing.</p>
+<p><strong>Shared experts.</strong> DeepSeekMoE keeps one or more experts permanently active. The reasoning: a lot of what an FFN does is generic: grammar, common patterns, whatever the equivalent of boilerplate is. If every routed expert has to learn that generic behavior on its own, you're paying for the same knowledge many times over and the experts end up more similar than you wanted. Factor it into an always-on expert and the routed ones are free to actually specialize.</p>
+<p><strong>Auxiliary-loss-free balancing.</strong> Classic MoE adds a load-balancing term to the loss to stop the router collapsing onto a few favorite experts. But that term has gradients, and those gradients point toward <em>uniform</em> routing, a direct fight with the language-modeling objective, whose gradients point toward <em>the best expert for this token</em>. You're asking the router to optimize two things that disagree, and paying for it in quality.</p>
+<p>DeepSeek-V3's alternative: keep a per-expert bias that is added to the routing scores but is not part of any loss and receives no gradient. If an expert is underloaded, nudge its bias up so it wins more top-k contests. The bias changes <em>which</em> experts get selected without contaminating <em>what</em> the model learns. The two objectives stop fighting because only one of them is a loss.</p>
+<p>Sparsity has climbed steeply, and not by accident:</p>
+<div class="table-wrap"><table><thead><tr><th>Model</th><th>Total</th><th>Active</th><th>Experts (active/total)</th></tr></thead><tbody><tr><td>Mixtral 8x7B (2023)</td><td>47B</td><td>13B</td><td>2/8</td></tr><tr><td>DeepSeek-V3 (2024)</td><td>671B</td><td>37B</td><td>8/256</td></tr><tr><td>Kimi K2 (2025)</td><td>1.04T</td><td>32B</td><td>8/384</td></tr><tr><td>Kimi K3 (2026)</td><td>2.8T</td><td>104B</td><td>16/896</td></tr></tbody></table></div>
+<p>Kimi K2's report supplies the justification, which is what elevates this from fashion to engineering: a <strong>sparsity scaling law</strong>. Holding active FLOPs fixed, more and smaller experts consistently reaches lower validation loss. Sparsity 48 hits a given loss with roughly 1.7× fewer FLOPs than sparsity 8. K3 takes it to 56. There is a real curve here and labs are climbing it deliberately.</p>
+<h2 id="2022-flashattention-or-why-quadratic-attention-survived-at-a">2022: FlashAttention, or why quadratic attention survived at all</h2>
+<p>This is the most important entry in the timeline, and it isn't an architecture change.</p>
+<p>Everyone knew attention was O(n²) in FLOPs. What Dao et al. pointed out is that on real hardware the FLOPs were not the binding constraint. <strong>Memory traffic</strong> was. The naive implementation materializes the n×n score matrix in HBM, writes it, reads it back for softmax, writes it again, reads it a third time for the V matmul.</p>
+<pre><code># Naive: O(n^2) HBM traffic
+S = Q @ K.T          # write  n×n to HBM
+P = softmax(S)       # read + write n×n
+O = P @ V            # read n×n
+
+# FlashAttention: tile into SRAM, never materialize n×n
+for j in range(0, n, block_n):                  # K/V blocks
+    for i in range(0, n, block_m):              # Q blocks
+        s = Q[i] @ K[j].T / sqrt(d)
+        m_new = maximum(m[i], s.max(-1))        # online softmax
+        p = exp(s - m_new)
+        l[i] = exp(m[i] - m_new) * l[i] + p.sum(-1)
+        O[i] = exp(m[i] - m_new) * O[i] + p @ V[j]
+        m[i] = m_new
+O = O / l</code></pre>
+<p>Identical mathematics. Exact same output; this is not an approximation. An order of magnitude less HBM traffic. The online-softmax rescaling (carrying a running max and a running normalizer, and correcting previous partial outputs when the max updates) is what lets it work in a single streaming pass.</p>
+<p>The reframing this forces is the key to everything downstream, so let me make it concrete rather than hand-wave. During decode you generate one token at a time. The arithmetic is roughly: <strong>you read the entire KV cache, and you do about one multiply-accumulate per value you read.</strong> That's an arithmetic intensity near 1 FLOP per byte. Modern accelerators are provisioned at a ratio in the hundreds of FLOPs per byte of bandwidth. You are off by two orders of magnitude from the shape of work the hardware wants.</p>
+<p>Which means the tensor cores are essentially idle and you are just streaming memory. The FlashAttention-3 paper says this outright: the relevant metric for decode isn't tensor-core utilization measured in FLOPs/s, it's how fast you can load the KV cache, measured in memory bandwidth.</p>
+<p><strong>Attention at inference is a memory-bandwidth problem wearing a compute problem's costume.</strong> That single sentence explains why the next three sections all attack cache <em>size</em> rather than FLOP <em>count</em>, and why, if you only track FLOPs, the entire post-2022 research program looks unmotivated.</p>
+<h2 id="2024-mla-compress-the-cache">2024: MLA, compress the cache</h2>
+<p>DeepSeek-V2's Multi-head Latent Attention. Don't cache K and V per head; cache one low-rank latent and reconstruct.</p>
+<pre><code>class MLA(nn.Module):
+    def __init__(self, d, n_heads, d_c=512, d_rope=64):
+        self.w_dkv = nn.Linear(d, d_c, bias=False)           # down-project
+        self.w_uk  = nn.Linear(d_c, n_heads * d_nope)        # up-project K
+        self.w_uv  = nn.Linear(d_c, n_heads * d_head)        # up-project V
+        self.w_kr  = nn.Linear(d, d_rope, bias=False)        # decoupled RoPE key
+
+    def forward(self, x, pos, cache):
+        c_kv = self.w_dkv(x)                     # [B, T, d_c]  &lt;-- CACHED
+        k_r  = rope(self.w_kr(x), pos)           # [B, T, d_rope] &lt;-- CACHED
+        c_kv, k_r = cache.update(c_kv, k_r)      # that's the entire cache
+
+        k_c = self.w_uk(c_kv)                    # reconstruct per head
+        v   = self.w_uv(c_kv)
+        k   = torch.cat([k_c, k_r.expand_heads()], dim=-1)
+        return attention(q, k, v)</code></pre>
+<p>The detail I think is genuinely elegant here is the decoupled RoPE key, and it's worth understanding <em>why</em> it has to exist.</p>
+<p>MLA's real efficiency win at inference is that you can fold w_uk into w_q. Algebraically, q·(W_uk c) = (W_ukᵀ q)·c, so you never reconstruct K at all, you just project the query into latent space and attend directly against the cached latents. That folding only works if the matrix between q and k is fixed. RoPE is not: it is a rotation whose angle changes at every timestep. You can't absorb a fixed matrix through a rotation that isn't fixed, so the trick collapses.</p>
+<p>So MLA splits the head dimension. Most dimensions carry compressed content with no RoPE applied, and stay foldable. A small extra set of dimensions carries the RoPE-rotated positional signal, shared across heads. Position gets its own lane so it doesn't break the compression in the main lane.</p>
+<p>The payoff, from the V2 report: <strong>93.3% KV cache reduction</strong> versus the dense 67B predecessor, 5.76× higher generation throughput, 42.5% lower training cost. And it scored <em>better</em> than plain MHA in their ablations, which is the part worth being careful about. I'd resist the tempting "the bottleneck acts as a regularizer" story; DeepSeek's own comparison holds parameters roughly constant, and low-rank structure in K/V is a reasonable prior for real data, but "compression that improves quality" is a claim I'd want more independent replication on before treating as settled. What is not in doubt is the memory number.</p>
+<p>MLA now runs in DeepSeek V2/V3/R1, Kimi K2, K2.5, and as Gated MLA in K3.</p>
+<figure><img src="img/nine-years-of-the-transformer-2.png" alt="Seven years of attention research as one shrinking bar. The query heads never change. All the pressure is on what has to be kept around afterward." width="3060" height="1290" loading="lazy"><figcaption>Seven years of attention research as one shrinking bar. The query heads never change. All the pressure is on what has to be kept around afterward.</figcaption></figure>
+<h2 id="2024-2025-sparse-attention-keep-the-cache-read-less-of-it">2024–2025: Sparse attention: keep the cache, read less of it</h2>
+<p>Different line of attack. Don't shrink what you store; shrink what you <em>touch</em> per token.</p>
+<p>The cheap version is a <strong>sliding window</strong>: each token sees only the last W tokens, so for those layers the cache is bounded by W instead of by context length. Mistral and Gemma use it; Gemma 3 interleaves 5 local layers to 1 global layer, which bounds the memory for most of the stack while keeping some layers able to see everything.</p>
+<p>The 2025 versions make sparsity <em>learned and native to training</em>, which is the real advance. Bolting sparsity onto a densely-trained model means the weights never adapted to it. DeepSeek's NSA and Kimi's MoBA landed within days of each other in February 2025; DeepSeek's DSA shipped in V3.2 later in the year.</p>
+<p>DSA is the cleanest to write down. Score every past token with a cheap indexer, keep the top-k, run ordinary attention over just those:</p>
+<pre><code>class SparseAttention(nn.Module):
+    """DeepSeek V3.2 DSA, simplified. O(L·k) instead of O(L^2)."""
+    def __init__(self, d, k=2048):
+        self.indexer = LightweightIndexer(d)   # tiny, few heads, FP8
+        self.k = k
+
+    def forward(self, q, k_cache, v_cache):
+        scores = self.indexer(q, k_cache)              # [B, T, L] cheap
+        if k_cache.size(2) &gt; self.k:
+            idx = scores.topk(self.k, dim=-1).indices  # [B, T, k]
+            k_cache = gather(k_cache, idx)
+            v_cache = gather(v_cache, idx)
+        return attention(q, k_cache, v_cache)          # full attn over k tokens</code></pre>
+<p>The indexer is the whole design problem: it has to be cheap enough that scoring everything is affordable, and accurate enough that you don't discard tokens that mattered. NSA takes the more elaborate route: three parallel branches (coarse block summaries, learned top-k block selection, and a local sliding window) merged by a learned gate, trained sparse from scratch.</p>
+<p>The economics tell you it works: DeepSeek added DSA by continued training from V3.1 with near-identical output quality, and cut API prices by more than half. A price cut of that size applied to the production API, not a research preview.</p>
+<figure><img src="img/nine-years-of-the-transformer-3.png" alt="The four regimes side by side. Left to right you spend less per token and give up more exact recall. The fourth panel isn&#x27;t a mask at all, which is the point of the next section." width="3060" height="1200" loading="lazy"><figcaption>The four regimes side by side. Left to right you spend less per token and give up more exact recall. The fourth panel isn't a mask at all, which is the point of the next section.</figcaption></figure>
+<h2 id="2020-2026-linear-attention-throw-the-cache-away-entirely">2020–2026: Linear attention: throw the cache away entirely</h2>
+<p>The most radical attack, and the one with the longest and most frustrating history.</p>
+<p>Katharopoulos et al. noticed in 2020 that if you swap softmax(qk) for a kernel feature map φ(q)·φ(k), matrix associativity lets you reorder the multiplication:</p>
+<pre><code># Quadratic:  (Q @ K.T) @ V   -&gt; [T,T] intermediate
+# Linear:     Q @ (K.T @ V)   -&gt; [d,d] intermediate
+
+# and once the intermediate is [d,d], you can compute it recurrently:
+S = torch.zeros(d_k, d_v)                # fixed-size state — no growth
+for t in range(T):
+    S = S + phi(k[t]).outer(v[t])        # write
+    out[t] = phi(q[t]) @ S               # read</code></pre>
+<p><strong>The KV cache has become a fixed-size matrix.</strong> Constant memory per token, constant work per decode step, no matter how long the context. Transformers really are RNNs, if you pick the right kernel.</p>
+<p>The catch is exactly the one you'd predict, and it's information-theoretic rather than engineering. A d_k × d_v state cannot losslessly store an unbounded history. Pure linear models are measurably weak at precise long-range retrieval: needle-in-a-haystack, associative recall. And look at that update rule: S = S + kv. The update only accumulates. There is no overwrite and no decay, so the state converges toward a superposition of all past key-value pairs, and per-item retrieval accuracy falls as the sequence grows.</p>
+<p>The fix that unlocked the current generation is the <strong>delta rule</strong>. Treat the state as an associative memory you <em>edit</em> rather than a bucket you pour into:</p>
+<pre><code># DeltaNet: erase the old value stored at this key, then write the new one
+S = S - beta_t * (S @ k[t]).outer(k[t]) + beta_t * v[t].outer(k[t])
+
+# Gated DeltaNet (Qwen3-Next): add a decay gate so the state can forget
+S = alpha_t * S - beta_t * (S @ k[t]).outer(k[t]) + beta_t * v[t].outer(k[t])
+
+# Kimi Delta Attention (KDA): per-CHANNEL decay, not per-head
+S = torch.diag(alpha_t) @ S - beta_t * (...)     # alpha_t: [d_k] vector</code></pre>
+<p>Read the DeltaNet line as: <em>look up what's currently stored at key k, subtract it, write the new value.</em> That's a memory write with overwrite semantics instead of blind accumulation, and it's a large part of why this generation of linear models is competitive when the 2020 generation wasn't.</p>
+<p>KDA's contribution is granularity. Gated DeltaNet decays the whole head at one rate; KDA gives every channel of the state its own learned decay, so the model can hold some information for a long time while letting other information expire quickly, which is closer to how you'd actually want a memory to behave. Moonshot pairs it with a chunkwise kernel (a Diagonal-Plus-Low-Rank formulation) so it still trains as parallel matmuls rather than a sequential loop.</p>
+<p>That last point is the hardware lottery reasserting itself, and I want to flag it because it's easy to miss. Linear attention is <em>natively recurrent</em>. Recurrence is the exact thing the 2017 paper deleted to win. So every usable linear-attention method has had to find a way to be re-expressed as parallel matrix multiplications. The constraint from 2017 is still binding in 2026, it just moved up a level. Moonshot also shipped FlashKDA, a CUTLASS implementation reporting up to 2.22× faster prefill than the flash-linear-attention baseline; the kernel work is not optional, it's the price of admission.</p>
+<p>Mamba-2 proved the deep version of all this in 2024: <strong>state-space models and linear attention are the same operation</strong> seen through different structured matrices. That duality is probably the most important piece of theory in the whole period, because it collapsed two research communities that had been talking past each other into one.</p>
+<h2 id="2025-2026-the-hybrid-stack-and-a-real-disagreement">2025–2026: The hybrid stack, and a real disagreement</h2>
+<p>Nobody ships pure linear at the frontier. What they ship is a <em>ratio</em>: mostly linear layers, punctuated by full-attention layers that restore exact global lookup.</p>
+<pre><code>class HybridStack(nn.Module):
+    def __init__(self, n_layers, ratio=3):        # 3 linear : 1 full
+        self.layers = nn.ModuleList([
+            LinearAttnBlock() if (i + 1) % (ratio + 1) else FullAttnBlock()
+            for i in range(n_layers)
+        ])</code></pre>
+<p>Where things landed:</p>
+<div class="table-wrap"><table><thead><tr><th>Model</th><th>Ratio</th><th>Note</th></tr></thead><tbody><tr><td>MiniMax-01 (Jan 2025)</td><td>7:1 lightning : softmax</td><td>456B/45.9B, 1M context</td></tr><tr><td>Qwen3-Next (2025)</td><td>3:1 Gated DeltaNet : gated full</td><td>trained for &lt;10% of Qwen3-32B's GPU cost</td></tr><tr><td>Kimi Linear (Oct 2025)</td><td>3:1 KDA : MLA</td><td>up to 75% KV cache reduction</td></tr><tr><td><strong>Kimi K3 (Jul 2026)</strong></td><td><strong>69 KDA : 24 Gated MLA</strong> (93 layers)</td><td>2.8T/104B, 1M context</td></tr></tbody></table></div>
+<figure><img src="img/nine-years-of-the-transformer-4.png" alt="The 2017 stack in 2026: still a stack of identically-shaped blocks, but three quarters of them no longer do attention in the sense the paper meant." width="3060" height="990" loading="lazy"><figcaption>The 2017 stack in 2026: still a stack of identically-shaped blocks, but three quarters of them no longer do attention in the sense the paper meant.</figcaption></figure>
+<p>And now the part I think is most worth your attention, because it's where the field genuinely does not agree.</p>
+<p><strong>MiniMax reversed course.</strong> In October 2025 they published a post explaining why M2 went back to <em>full</em> attention, and it's unusually candid for a lab blog. Their account, paraphrased: when they built Text-01, the benchmarks everyone used were MMLU, BBH, MATH and LongBench, all since saturated. Against those, the hybrid looked exactly as good as full attention. Free lunch. At larger scale the deficits appeared: measurable gaps on complex multi-hop reasoning, tasks requiring a chain of references resolved across a long context, where a fixed-size state gives low per-item retrieval accuracy. Then RL training surfaced numerical precision problems that full attention doesn't have. Their conclusion was blunt: efficient attention still has real distance to cover before it beats full attention in a production system.</p>
+<p>So as of 2026 there are three live bets, held by serious people:</p>
+<ul>
+<li><strong>DeepSeek:</strong> keep softmax, compress the cache (MLA) and read less of it (DSA).</li>
+<li><strong>Qwen / Moonshot:</strong> hybrid linear, with full-attention layers as the retrieval backstop.</li>
+<li><strong>MiniMax:</strong> full attention; the efficient variants aren't ready yet.</li>
+</ul>
+<p>The honest summary isn't "linear attention won." It's: <strong>quadratic softmax attention is being compressed and supplemented, not replaced</strong>, and reasonable labs disagree about how far the supplementing should go. Anyone presenting this as settled is ahead of the evidence.</p>
+<p>K3 adds one more axis worth noting. <strong>Attention Residuals</strong> let each layer attend to representations from all preceding layers, not just read whatever the current residual stream happens to hold. The motivation is a real limitation of the 2017 design: the residual stream is a single shared bus of fixed width, every layer reads and writes to it, and by layer 80 the information layer 3 wrote has been overwritten many times. AttnRes scales information flow along <em>depth</em>, where the previous decade scaled it along <em>sequence length</em>.</p>
+<h2 id="what-changed-outside-the-architecture">What changed outside the architecture</h2>
+<p>Honestly? The block diagram is the least-changed part. The recipe moved further.</p>
+<p><strong>Optimizer.</strong> Adam + inverse-sqrt warmup → AdamW → Muon. Muon's idea is to orthogonalize the update matrix (via a Newton-Schulz iteration) before applying it, so no single direction dominates a step. You're conditioning the update's spectrum rather than just its per-element scale, which is what Adam does. Moonshot scaled it to a trillion parameters with MuonClip, which reins in exploding attention logits directly:</p>
+<pre><code># MuonClip: after the Muon update, rescale q/k projections if logits blow up
+if logit_max &gt; tau:
+    gamma = tau / logit_max
+    w_q *= gamma ** alpha
+    w_k *= gamma ** (1 - alpha)</code></pre>
+<p>The reported result: 15.5T tokens of pretraining with <strong>zero loss spikes</strong>. At trillion-parameter scale a single divergence can cost days of recovery from checkpoint, so eliminating them changes the cost of the run, not just its tidiness. K3 extends this to Per-Head Muon, conditioning each attention head independently.</p>
+<p><strong>Precision.</strong> fp32 → bf16 → FP8 pretraining, which DeepSeek-V3 was the first to validate at frontier scale. The enabling trick was fine-grained per-block scaling. FP8's dynamic range is too narrow for a single global scale factor, so you keep per-tile scales and accumulate in higher precision. K3 now does quantization-aware training from SFT onward with MXFP4 weights and MXFP8 activations, which means the deployed low-precision model is the one that was trained, not a degraded copy of it.</p>
+<p><strong>Objective.</strong> Next-token prediction picked up multi-token prediction as an auxiliary head:</p>
+<pre><code>loss = ce(head_0(h), targets[:, 1:])                  # standard next-token
+for d in range(1, D):
+    loss += lam * ce(head_d(mtp_block_d(h)), targets[:, 1+d:])</code></pre>
+<p>Two benefits, and the second one is underrated. Predicting several tokens ahead forces representations to encode more than the immediate next step, which is a denser training signal per token. And the extra heads are <em>already a draft model</em>, so you get speculative decoding at inference for free, without training a separate drafter.</p>
+<p><strong>Post-training.</strong> SFT → RLHF/PPO → DPO → GRPO and RLVR. This is where 2025 actually happened. And note the loop back to architecture: reasoning models generate enormously long chains of thought, which makes <em>decode</em> the dominant cost, which puts every ounce of pressure back on the KV cache. MLA, DSA and KDA all arriving at once is not a coincidence. Reasoning models made the cache problem urgent.</p>
+<p><strong>Dropped, quietly.</strong> Dropout, because with 15T tokens and roughly one epoch, models are underfitting, not overfitting, so regularization just slows learning down. Biases in linear layers. Label smoothing. The encoder.</p>
+<h2 id="what-i-took-away">What I took away</h2>
+<p><strong>1. The KV cache is the protagonist.</strong> MQA, GQA, MLA, sliding windows, NSA, DSA, MoBA, linear attention, KDA. One equation, attacked from every angle, for seven years. If you take one organizing idea from this, take that one. It turns a confusing pile of techniques into a single coherent research direction.</p>
+<p><strong>2. Nearly every durable improvement is a deletion.</strong> RMSNorm deleted mean-centering. RoPE deleted the PE table. Aux-loss-free balancing deleted a loss term. NoPE deleted positional encoding. DyT deleted normalization. GQA deleted redundant heads. The additions that stuck, gates mostly, are the simplest possible version of themselves. I don't have a clean theory for why complexity does so badly here, but the empirical record is stark.</p>
+<p><strong>3. Hardware alignment decides more than elegance does.</strong> FlashAttention changed nothing mathematically and changed the field completely. Linear attention had to be rewritten as chunkwise matmuls before anyone could use it. MLA's entire design revolves around what can be folded into a weight matrix at inference time. Sparsity scaling laws are FLOPs-per-loss curves. The Bitter Lesson has a corollary nobody states: <em>scale the thing the hardware likes.</em></p>
+<p><strong>4. Saturated benchmarks hide architectural debt for years.</strong> The MiniMax post-mortem is the cautionary tale of this era. Two architectures looked identical on every metric available at the time. The difference only appeared at larger scale, on harder reasoning, and under RL, eighteen months later. If your evaluation can't distinguish your options, you aren't choosing between them. You're guessing and finding out later.</p>
+<p><strong>5. The recipe moved further than the architecture.</strong> Reasoning RL, FP8 and MXFP4, Muon at trillion scale, MoE sparsity laws, test-time compute. Put a 2017 block next to a 2026 block and you see refinements. Put the training pipelines next to each other and you see a different discipline.</p>
+<p><strong>6. The authors themselves think we're stuck.</strong> At GTC in 2024, several of them said the world needs something better, and described arriving at the original design partly by removing components and keeping what improved the model. Which makes the title a literal description of the method: they ablated what they could and reported what survived.</p>
+<p>Nine years later the most promising work — Mamba's duality, the delta rule, AttnRes, DyT — is doing the same thing. Removing something and checking whether the model notices.</p>
+<p>That's the part of the paper that aged best. Not attention. The willingness to delete.</p>
+<hr>
+<p><em>Sources: Vaswani et al. 2017 (1706.03762); Michel et al. 2019 (Are Sixteen Heads Really Better than One?); Shazeer 2019 (MQA); Ainslie et al. 2023 (GQA); Su et al. 2021 (RoFormer); Kazemnejad et al. 2023 (NoPE); Xiong et al. 2020 (Pre-LN); Zhang &amp; Sennrich 2019 (RMSNorm); Shazeer 2020 (GLU Variants); Dao et al. 2022/2023/2024 (FlashAttention 1–3); Katharopoulos et al. 2020; Dao &amp; Gu 2024 (Mamba-2/SSD); DeepSeek-V2 (2405.04434), V3, V3.2 (DSA); DeepSeek NSA (2502.11089); Kimi MoBA (2502.13189); Kimi K2 (2507.20534); Kimi Linear (2510.26692); Kimi K3 tech report (2607.24653) and tech blog; MiniMax-01 and the M2 full-attention post (Oct 30, 2025); Zhu et al. CVPR 2025 (DyT, 2503.10622); Gemma 3 (2503.19786); Llama 4 release notes; Hooker, "The Hardware Lottery."</em></p>
+<p><em>Closed models like GPT-5.6, Claude Fable 5 and Gemini aren't documented at component level; nothing above should be read as describing them.</em></p>
+<p><em>All four figures are original diagrams drawn for this post, not reproductions. If you want the authors' own figures they're worth going to directly: the MLA diagram in DeepSeek-V2 §2.1, the three-branch figure in the NSA paper, the memory-hierarchy figure in FlashAttention, and the architecture figure in the K3 report. Parameter counts in Figure 1 are as reported by model authors; Figure 2 uses an illustrative 32-head / d_head 128 config rather than any single model's exact numbers.</em></p>
+  </article>
+  <footer>
+    <p><a href="../#blog">← All posts</a> · © 2026 Zekai Chen</p>
+  </footer>
+</div>
+<script src="../nav.js"></script>
+</body>
+</html>
