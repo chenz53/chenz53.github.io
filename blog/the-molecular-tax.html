@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Molecular Tax: Should AI Learn Biology, or Learn to Be a Biologist? — Zekai Chen</title>
+  <meta name="description" content="AI is racing to build a world model for biology. But should models learn biology directly, or learn to reason like the scientists who compressed it?">
+  <meta property="og:title" content="The Molecular Tax: Should AI Learn Biology, or Learn to Be a Biologist?">
+  <meta property="og:description" content="AI is racing to build a world model for biology. But should models learn biology directly, or learn to reason like the scientists who compressed it?">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://chenz53.github.io/blog/the-molecular-tax.html">
+  <link rel="canonical" href="https://chenz53.github.io/blog/the-molecular-tax.html">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../style.css?v=4">
+</head>
+<body>
+<nav class="sidenav" aria-label="In this post">
+  <a class="sidenav-name" href="../">Zekai Chen</a>
+  <ol>
+    <li><a class="sidenav-back" href="../#blog">← All posts</a></li>
+    <li><a href="#the-molecular-tax">The Molecular Tax</a></li>
+    <li><a href="#the-other-fork-in-the-road">The Other Fork in the Road</a></li>
+    <li><a href="#the-trap-in-both-directions">The Trap in Both Directions</a></li>
+    <li><a href="#the-real-way-out">The Real Way Out</a></li>
+
+  </ol>
+</nav>
+
+<div class="page post">
+  <p class="crumbs"><a href="../">Zekai Chen</a> / <a href="../#blog">Blog</a></p>
+  <header class="post-head">
+    <h1>The Molecular Tax: Should AI Learn Biology, or Learn to Be a Biologist?</h1>
+    <p class="post-meta">2 December 2026</p>
+  </header>
+  <article>
+<p>AI is racing to build a "world model for biology." Billions of dollars are pouring into foundation models trained on raw DNA sequences, single-cell RNA counts, and microscopy images. The ultimate goal is a complete, living model of the human body, capturing the full picture of how its biological systems work from first principles.</p>
+<p>There is just one problem. We have not even solved the easy version of this problem yet.</p>
+<p>Earlier today, I read a sharp information-theory breakdown on a nagging question: why do Large Language Models keep surging ahead, while the same scaling-law playbook suddenly becomes unbearably heavy for visual world models? The answer was brutal: <strong>LLMs have been playing on easy mode.</strong></p>
+<p>Natural language is not raw reality. It is the ultimate lossy compression, forged by tens of thousands of years of human evolutionary compute spent throwing away noise. When you read the five words <em>"the cup fell and shattered,"</em> megabytes of raw visual data like dust motes, wood grain, and shifting shadows have already been stripped out. What remains is pure physical causality.</p>
+<p>Video is the exact opposite. In a ten-second street clip, swaying leaves and camera sensor static have massive entropy, yet almost zero causal value. When you train a video model on raw pixels, it pays a <strong>pixel tax</strong>. It burns 99% of its compute memorizing meaningless textures, leaving almost no capacity for actual physics. That is why video AI can render photorealistic lighting on a hand with six fingers.</p>
+<p>Reading that stopped me cold. Because if video models are drowning in a pixel tax, what happens when we try to build a world model for biology?</p>
+<h2 id="the-molecular-tax">The Molecular Tax</h2>
+<p>Inside a single human cell, billions of proteins jiggle and collide in chaotic thermal noise. Gene expression fluctuates randomly. Molecules fold, misfold, and degrade every millisecond.</p>
+<p>In video, the causal moment (a finger pulling a trigger, or a ball hitting a wall) might occupy 1% of the frame. In biology, the signal that decides whether a cell stays healthy or turns cancerous can be a single point mutation buried inside three billion base pairs, or one subtle protein conformational change lost in a storm of background chemistry.</p>
+<p>Video has a pixel tax. <strong>Biology has a molecular tax, and it is orders of magnitude steeper.</strong></p>
+<p>Worse still, biology hits a wall that video never faces: <strong>the data ceiling.</strong></p>
+<p>The internet gave video models billions of hours of footage of gravity, collisions, and motion. Biology has nothing like that. Even if we pooled every sequencing dataset, microscopy scan, and wet-lab assay ever recorded on Earth, we would still be staring at a tiny, noisy, static snapshot of an unfathomably complex dynamic system.</p>
+<p>We might not even have enough data on this planet to brute-force a raw world model of life.</p>
+<h2 id="the-other-fork-in-the-road">The Other Fork in the Road</h2>
+<p>This forces a fundamental question that almost nobody in AI for biology is asking out loud:</p>
+<p><strong>Should we build models that learn biology directly, or models that imitate top scientists learning biology?</strong></p>
+<p>Think about what a world-class biologist actually does. They do not simulate quantum mechanics or track every thermal collision in a cell. They stand on top of <strong>three hundred years of human-compressed biology.</strong></p>
+<p>Just as our ancestors compressed raw visual reality into language, generations of scientists spent centuries compressing wet-lab chaos into high-signal abstractions: signaling pathways, metabolic cycles, gene ontologies, causal mechanisms, and millions of peer-reviewed papers.</p>
+<p>Like natural language, the scientific literature has an absurdly high signal-to-noise ratio. Every sentence in a textbook, such as <em>"p53 activates cell-cycle arrest in response to DNA damage,"</em> throws away terabytes of irrelevant molecular jitter and hands you pure biological causality.</p>
+<p>Therefore, an AI trained to think, hypothesize, and reason like a top scientist gets to play on the exact same "easy mode" that made LLMs explode. It does not have to rediscover the cell from raw entropy. It starts where the best human minds left off.</p>
+<h2 id="the-trap-in-both-directions">The Trap in Both Directions</h2>
+<p>If it were that simple, the debate would be over. We would abandon biological world models tomorrow and go all in on AI Scientists.</p>
+<p><em>But</em> there is a catch, and it is the exact same dilemma tearing computer vision apart right now.</p>
+<p>If you train purely on raw biological data, you pay the molecular tax: crushing compute costs, scarce data, and models that generate statistically plausible molecular noise without grasping mechanism.</p>
+<p><em>But</em> if you train purely on human scientific language, you inherit human blind spots. Centuries of biological literature only compressed what scientists had the tools to see, name, and publish. It is rich in causality, yet full of bias, missing links, and phenomena we do not even have words for yet. An AI that only imitates top scientists can connect the dots faster than any human, but it will struggle to see the dots humanity never knew existed.</p>
+<h2 id="the-real-way-out">The Real Way Out</h2>
+<p>Look back at why video world models struggle when they try to drop raw pixels, as in LeCun's JEPA. Without a way to tell the model <em>which</em> bits matter and <em>which</em> bits are noise, the model either collapses or memorizes garbage.</p>
+<p>Biology actually has an advantage over raw video here, if we stop treating these two camps as rivals.</p>
+<p>We do not need to choose between simulating raw biology from scratch or merely mimicking human scientists. <strong>We need the compressed language of science to act as the scaffolding for the biological world model.</strong></p>
+<p>Human biological knowledge tells the model <em>where the causality lives</em>. It defines which molecular bits must be preserved and which cellular jitter can be thrown away. In return, raw biological data acts as the ground truth that corrects human blind spots and reveals patterns no scientist has named yet.</p>
+<p>Stacking GPUs onto raw biological data alone will likely buy us the same thing it buys in video: realistic molecular dreams that still fail in the clinic.</p>
+<p>The breakthrough will not come from forcing AI to re-evolve biology with its bare hands. It will come from teaching AI to think like our best scientists, so it finally knows which parts of the human body are worth simulating.</p>
+  </article>
+  <footer>
+    <p><a href="../#blog">← All posts</a> · © 2026 Zekai Chen</p>
+  </footer>
+</div>
+<script src="../nav.js"></script>
+</body>
+</html>
